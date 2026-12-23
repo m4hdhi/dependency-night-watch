@@ -1,15 +1,22 @@
-2026-12-23T17:53:04.620Z [system] shift 2026-12-23 started: 8 packages in sample-app
-2026-12-23T17:53:06.364Z [scout] express: have ^4.17.1, latest is 5.3.0
-2026-12-23T17:53:07.902Z [scout] lodash: have ^4.17.21, latest is 4.18.1
-2026-12-23T17:53:09.454Z [scout] chalk: have ^4.1.2, latest is 6.0.1
-2026-12-23T17:53:12.547Z [system] picked up again: 3 of 9 steps already saved, continuing
-2026-12-23T17:53:14.183Z [scout] axios: have ^0.27.2, latest is 1.23.0
-2026-12-23T17:53:15.731Z [scout] dotenv: have ^16.0.0, latest is 18.0.10
-2026-12-23T17:53:17.285Z [scout] uuid: have ^8.3.2, latest is 14.0.3
-2026-12-23T17:53:18.844Z [scout] eslint: have ^8.20.0, latest is 10.17.0
-2026-12-23T17:53:20.398Z [scout] prettier: have ^2.7.1, latest is 3.10.3
-2026-12-23T17:53:20.408Z [auditor] verdicts: {"major":7,"minor":1,"patch":0,"current":0,"unknown":0}
-2026-12-23T17:53:20.412Z [reporter] morning report written to runs/morning-report-2026-12-23.md
-2026-12-23T17:53:20.412Z [system] shift 2026-12-23 finished: 3 steps replayed from disk, 6 run now
-2026-12-23T17:53:21.705Z [system] picked up again: 9 of 9 steps already saved, continuing
-2026-12-23T17:53:21.708Z [system] shift 2026-12-23 was already finished, nothing left to do
+2026-12-23T18:15:21.183Z [system] shift 2026-12-23 started: 8 packages in sample-app, 18 steps
+2026-12-23T18:15:22.926Z [scout] express: have ^4.17.1, latest is 5.3.0
+2026-12-23T18:15:23.660Z [guard] express@4.17.1: 2 known advisory(ies), for example GHSA-qw6h-vgh9-j6wx
+2026-12-23T18:15:25.219Z [scout] lodash: have ^4.17.21, latest is 4.18.1
+2026-12-23T18:15:25.650Z [guard] lodash@4.17.21: 2 known advisory(ies), for example GHSA-r5fr-rjxr-66jc
+2026-12-23T18:15:27.676Z [system] picked up again: 4 of 18 steps already saved, continuing
+2026-12-23T18:15:29.858Z [scout] chalk: have ^4.1.2, latest is 6.0.1
+2026-12-23T18:15:30.485Z [guard] chalk@4.1.2: no known advisories
+2026-12-23T18:15:32.338Z [scout] axios: have ^0.27.2, latest is 1.23.0
+2026-12-23T18:15:33.156Z [guard] axios@0.27.2: 24 known advisory(ies), for example GHSA-3g43-6gmg-66jw
+2026-12-23T18:15:35.058Z [scout] dotenv: have ^16.0.0, latest is 18.0.10
+2026-12-23T18:15:35.445Z [guard] dotenv@16.0.0: no known advisories
+2026-12-23T18:15:37.299Z [scout] uuid: have ^8.3.2, latest is 14.0.3
+2026-12-23T18:15:37.653Z [guard] uuid@8.3.2: 1 known advisory(ies), for example GHSA-w5hq-g745-h8pq
+2026-12-23T18:15:39.500Z [scout] eslint: have ^8.20.0, latest is 10.17.0
+2026-12-23T18:15:39.847Z [guard] eslint@8.20.0: no known advisories
+2026-12-23T18:15:41.690Z [scout] prettier: have ^2.7.1, latest is 3.10.3
+2026-12-23T18:15:42.023Z [guard] prettier@2.7.1: no known advisories
+2026-12-23T18:15:42.646Z [sentinel] SonarQube quality gate for m4hdhi_dependency-night-watch: OK, 0 open issue(s)
+2026-12-23T18:15:42.661Z [auditor] verdicts {"major":7,"minor":1,"patch":0,"current":0,"unknown":0}; SonarQube light is green: safe updates may be batched
+2026-12-23T18:15:42.677Z [reporter] morning report written to runs/morning-report-2026-12-23.md
+2026-12-23T18:15:42.678Z [system] shift 2026-12-23 finished: 4 steps replayed from disk, 14 run now
