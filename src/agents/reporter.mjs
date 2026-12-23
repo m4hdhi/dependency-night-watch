@@ -1,11 +1,15 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+
 const SEVERITY_RANK = ["LOW", "MODERATE", "HIGH", "CRITICAL"];
 const PIPE = "|";
 
 /** Says what a human should do about one package, given its advisories and the SonarQube light. */
-function adviceFor(verdict, advisoryCount, light) {
-  if (verdict.drift === "unknown") return "could not check, look at it by hand";
+function adviceFor(verdict, advisoryCount, light, unchecked) {
+  const byHand = "could not check, look at it by hand";
+  if (verdict.drift === "unknown") return byHand;
   if (advisoryCount > 0) return `update first: ${advisoryCount} known security advisory(ies)`;
   if (verdict.drift === "major") return "needs you: breaking change likely, read the changelog first";
+  if (unchecked) return byHand;
   if (verdict.drift === "current") return "nothing to do";
   if (light === "green") return "safe to batch into one pull request";
   if (light === "off") return "safe to batch (no SonarQube gate configured)";
@@ -19,6 +23,16 @@ function worstSeverity(advisories) {
 
 function withAdvisories(advisories) {
   return advisories.filter((entry) => entry.total > 0);
+}
+
+/** Packages whose advisory check failed: no count for them means "unknown", not "none". */
+function uncheckedNames(advisories) {
+  return new Set(advisories.filter((entry) => entry.error).map((entry) => entry.name));
+}
+
+/** Keeps text from outside on one line, so it cannot break out of its table row or list item. */
+function oneLine(text) {
+  return String(text).replaceAll(/\s+/g, " ");
 }
 
 function headline({ verdicts, counts, advisories, gate, resumedSteps }) {
@@ -55,10 +69,9 @@ function securityLines(advisories) {
   ];
   for (const entry of hit) {
     const first = entry.advisories[0];
-    const summary = first.summary.split(PIPE).join("/");
+    const example = oneLine(`${first.id}, fixed in ${first.fixedIn ?? "?"}: ${first.summary}`).split(PIPE).join("/");
     lines.push(
-      `| ${entry.name} | ${entry.version} | ${entry.total} | ${worstSeverity(entry.advisories)} | ` +
-        `${first.id}, fixed in ${first.fixedIn ?? "?"}: ${summary} |`
+      `| ${entry.name} | ${entry.version} | ${entry.total} | ${worstSeverity(entry.advisories)} | ${example} |`
     );
   }
   lines.push(
@@ -81,7 +94,7 @@ function gateLines(gate, light) {
   );
   for (const issue of gate.issues) {
     const where = issue.line ? `${issue.file}:${issue.line}` : issue.file;
-    lines.push(`- ${where} ${issue.rule}: ${issue.message}`);
+    lines.push(`- ${oneLine(`${where} ${issue.rule}: ${issue.message}`)}`);
   }
   return lines;
 }
@@ -100,7 +113,10 @@ function needsYouLines(verdicts, counts, advisories, light) {
     `- ${counts.minor + counts.patch} package(s) have a minor or patch update waiting`,
     `- ${counts.current} package(s) are current`
   ];
-  const safe = verdicts.filter((verdict) => verdict.drift === "minor" || verdict.drift === "patch");
+  const unchecked = uncheckedNames(advisories);
+  const safe = verdicts.filter(
+    (verdict) => (verdict.drift === "minor" || verdict.drift === "patch") && !unchecked.has(verdict.name)
+  );
   if (safe.length > 0 && (light === "green" || light === "off")) {
     const packages = safe.map((verdict) => `${verdict.name}@${verdict.latest}`).join(" ");
     lines.push("", "The safe batch, ready to paste:", "", "```sh", `npm install ${packages}`, "```");
@@ -118,7 +134,7 @@ function updaterOutcome({ status, reason, branch, bumps = [], prUrl }) {
   if (status === "skipped") return [`Did nothing: ${reason}.`];
   const changes = bumps.map((bump) => `- ${bump.name}: ${bump.from} -> ${bump.to}`);
   if (status === "failed") {
-    const kept = branch ? `The local branch \`${branch}\` was kept.` : "No branch was kept.";
+    const kept = branch ? `The local branch \`${branch}\` was kept.` : "No new branch was kept.";
     return [`Failed: ${reason}. ${kept}`, "", "It tried to bump:", "", ...changes];
   }
   const where =
@@ -131,9 +147,25 @@ function closingLine(update) {
   return "The crew did not change any file in your checkout. The Updater never pushes to main and never merges.";
 }
 
-function row(verdict, advisoryCount, light) {
+function row(verdict, advisoryCount, light, unchecked) {
   const latest = verdict.latest ?? "?";
-  return `| ${verdict.name} | ${verdict.range} | ${latest} | ${verdict.drift} | ${advisoryCount} | ${adviceFor(verdict, advisoryCount, light)} |`;
+  // A range such as "^1.0.0 || ^2.0.0" would otherwise add columns to the table.
+  const range = oneLine(verdict.range).replaceAll(PIPE, String.raw`\|`);
+  const advice = adviceFor(verdict, advisoryCount, light, unchecked);
+  return `| ${verdict.name} | ${range} | ${latest} | ${verdict.drift} | ${advisoryCount} | ${advice} |`;
+}
+
+/** True when the report on disk already covers this run, including the Updater if it ran. */
+export function isReportSaved(path, updateResult) {
+  if (!existsSync(path)) return false;
+  return !updateResult || readFileSync(path, "utf8").includes("\n## Updater\n");
+}
+
+/** Writes the report in one step, so a killed process never leaves half of one behind. */
+export function saveReport(path, report) {
+  const partial = `${path}.tmp`;
+  writeFileSync(partial, `${report}\n`);
+  renameSync(partial, path);
 }
 
 /** Reporter: writes the morning handover as Markdown. It lists failures before wins. */
@@ -143,6 +175,7 @@ export function writeMorningReport({ night, auditResult, updateResult, resumedSt
   const gate = auditResult.gate ?? null;
   const light = auditResult.light ?? "off";
   const advisoryCounts = new Map(advisories.map((entry) => [entry.name, entry.total]));
+  const unchecked = uncheckedNames(advisories);
   return [
     `# Morning report: dependency night watch, ${night}`,
     "",
@@ -175,7 +208,9 @@ export function writeMorningReport({ night, auditResult, updateResult, resumedSt
     "",
     "| Package | You have | Latest | Behind by | Advisories | What to do |",
     "| --- | --- | --- | --- | --- | --- |",
-    ...verdicts.map((verdict) => row(verdict, advisoryCounts.get(verdict.name) ?? 0, light)),
+    ...verdicts.map((verdict) =>
+      row(verdict, advisoryCounts.get(verdict.name) ?? 0, light, unchecked.has(verdict.name))
+    ),
     "",
     closingLine(updateResult)
   ].join("\n");

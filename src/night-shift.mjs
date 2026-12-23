@@ -1,7 +1,6 @@
 // Dependency night watch: a small crew that checks a project's npm dependencies overnight.
 // Every step is journaled by Omega's durable task runner, so a restarted process replays the
 // finished steps from disk and carries on from the first unfinished one.
-import { existsSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -9,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { FileOmegaDurableTaskJournalStore, runOmegaDurableTaskEpoch } from "@future-agi/omega-core";
 import { audit } from "./agents/auditor.mjs";
 import { floorVersion, lookUpAdvisories } from "./agents/guard.mjs";
-import { writeMorningReport } from "./agents/reporter.mjs";
+import { isReportSaved, saveReport, writeMorningReport } from "./agents/reporter.mjs";
 import { lookUpLatest, readInventory } from "./agents/scout.mjs";
 import { gateVerdict, readQualityGate } from "./agents/sentinel.mjs";
 import { applySafeBatch } from "./agents/updater.mjs";
@@ -196,14 +195,14 @@ async function runShift(journal, night) {
   }
 
   const reportPath = join(RUNS_DIR, `morning-report-${night}.md`);
-  if (receipt.counts.replayed === receipt.counts.total && existsSync(reportPath)) {
+  const updateResult = receipt.steps.find((step) => step.stepId === "apply-safe-batch")?.result;
+  if (receipt.counts.replayed === receipt.counts.total && isReportSaved(reportPath, updateResult)) {
     log("system", `shift ${night} was already finished, nothing left to do`);
     return receipt;
   }
 
-  const updateResult = receipt.steps.find((step) => step.stepId === "apply-safe-batch")?.result;
   const report = writeMorningReport({ night, auditResult, updateResult, resumedSteps: done, totalSteps: steps.length });
-  writeFileSync(reportPath, `${report}\n`);
+  saveReport(reportPath, report);
   log("reporter", `morning report written to ${relative(ROOT, reportPath)}`);
   const ranNow = receipt.counts.total - receipt.counts.replayed;
   log("system", `shift ${night} finished: ${receipt.counts.replayed} steps replayed from disk, ${ranNow} run now`);

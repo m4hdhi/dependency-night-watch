@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
+import { parseVersion } from "./auditor.mjs";
 
 export const TARGET = "sample-app";
 const MANIFEST = `${TARGET}/package.json`;
@@ -36,13 +37,39 @@ export function chooseSafeBatch(verdicts) {
   return { bumps, held };
 }
 
+/** Says why a minor or patch update must not be applied unattended, or null when it may be. */
+function whyNeedsHuman({ name, range, drift }, unchecked) {
+  if (unchecked.has(name)) return "the advisory check failed";
+  const have = parseVersion(range);
+  // Below 1.0.0 a minor bump may break, and below 0.1.0 so may a patch.
+  if (have?.major === 0 && (drift === "minor" || have.minor === 0)) return "may break below 1.0.0";
+  return null;
+}
+
+/** Sets the minor and patch updates that need a human apart from the ones that may be applied. */
+function screenBatch({ verdicts, advisories = [] }) {
+  const unchecked = new Set(advisories.filter((entry) => entry.error).map((entry) => entry.name));
+  const allowed = [];
+  const excluded = [];
+  for (const verdict of verdicts) {
+    if (verdict.drift !== "minor" && verdict.drift !== "patch") continue;
+    const why = whyNeedsHuman(verdict, unchecked);
+    if (why) excluded.push(`${verdict.name} (${why})`);
+    else allowed.push(verdict);
+  }
+  return { ...chooseSafeBatch(allowed), excluded };
+}
+
 /** Decides whether there is anything to do: returns the batch, plus a `reason` when there is not. */
 export function planUpdate({ auditResult, targetDir }) {
-  const batch = chooseSafeBatch(auditResult.verdicts);
+  const batch = screenBatch(auditResult);
   const stop = (reason) => ({ ...batch, reason });
   if (targetDir !== TARGET) return stop(`the target is ${targetDir}, and the Updater only edits ${MANIFEST}`);
   if (auditResult.light !== "green") return stop(`the SonarQube light is ${auditResult.light}, not green`);
-  if (batch.bumps.length + batch.held.length === 0) return stop("the safe batch is empty");
+  if (batch.bumps.length + batch.held.length + batch.excluded.length === 0) return stop("the safe batch is empty");
+  if (batch.bumps.length + batch.held.length === 0) {
+    return stop(`every minor or patch update needs a human: ${batch.excluded.join(", ")}`);
+  }
   if (batch.bumps.length === 0) return stop(`no safe-batch package has a plain version range (${batch.held.join(", ")})`);
   return { ...batch, reason: null };
 }
@@ -316,12 +343,13 @@ async function discard(ctx) {
  * It always returns a result and never throws, so a failed update does not fail the night shift.
  */
 export async function applySafeBatch({ auditResult, night, targetDir, ...io }) {
-  const { bumps, held, reason } = planUpdate({ auditResult, targetDir });
+  const { bumps, held, excluded, reason } = planUpdate({ auditResult, targetDir });
   if (reason) {
     io.log("updater", `doing nothing: ${reason}`);
     return { status: "skipped", reason };
   }
   if (held.length > 0) io.log("updater", `left for a human, range is not a plain version: ${held.join(", ")}`);
+  if (excluded.length > 0) io.log("updater", `left for a human: ${excluded.join(", ")}`);
   const rootId = createHash("sha256").update(io.root).digest("hex").slice(0, 8);
   const ctx = {
     ...io,

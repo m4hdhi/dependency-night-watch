@@ -1,8 +1,11 @@
-/** Parses "1.2.3" (optionally prefixed with ^, ~, >= or v) into numbers. Returns null if it can't. */
+/**
+ * Parses "1.2.3" (optionally prefixed with ^, ~, >= or v) into numbers. Returns null if it can't.
+ * Aliases, paths and URLs ("npm:x@1.0.0", "file:../x-1.0.0") are not versions of the package named.
+ */
 export function parseVersion(text) {
   const trimmed = String(text).trim();
   const start = [...trimmed].findIndex((char) => char >= "0" && char <= "9");
-  if (start === -1) return null;
+  if (start === -1 || trimmed.includes(":") || trimmed.includes("/")) return null;
   const [major, minor, patch] = trimmed
     .slice(start)
     .split(".")

@@ -59,6 +59,20 @@ test("planUpdate gives a reason unless the light is green and the batch has some
   assert.match(plan(auditResult, "../elsewhere"), /only edits sample-app/);
 });
 
+test("unchecked packages and breaking 0.x bumps are left for a human", () => {
+  const risky = [
+    { name: "zero-minor", range: "^0.27.2", latest: "0.28.0", drift: "minor" },
+    { name: "zero-patch", range: "^0.0.3", latest: "0.0.4", drift: "patch" },
+    { name: "unchecked", range: "^1.0.0", latest: "1.1.0", drift: "minor" }
+  ];
+  const advisories = [{ name: "unchecked", error: "OSV answered 500" }];
+  const plan = (list) => planUpdate({ auditResult: { ...auditResult, verdicts: list, advisories }, targetDir: "sample-app" });
+  assert.match(plan(risky).reason, /needs a human: zero-minor .*zero-patch .*unchecked \(the advisory check failed\)/);
+  const mixed = plan([...risky, { name: "ok", range: "^0.2.1", latest: "0.2.2", drift: "patch" }]);
+  assert.equal(mixed.reason, null);
+  assert.deepEqual(mixed.bumps.map((bump) => bump.name), ["ok"]);
+});
+
 test("the prompt names every bump and no major update", () => {
   const prompt = buildPrompt(bumps);
   assert.match(prompt, /lodash: from "\^4\.17\.21" to "\^4\.18\.1"/);
@@ -242,4 +256,7 @@ test("the report has an Updater section only when the Updater ran", () => {
   assert.match(report, /https:\/\/example\.test\/pull\/1/);
   const skipped = writeMorningReport({ ...base, updateResult: { status: "skipped", reason: "the safe batch is empty" } });
   assert.match(skipped, /Did nothing: the safe batch is empty\./);
+  // A failure before the branch was made may leave an older branch of that name in place.
+  const failed = writeMorningReport({ ...base, updateResult: { status: "failed", reason: "left alone", bumps } });
+  assert.match(failed, /No new branch was kept\./);
 });

@@ -92,7 +92,7 @@ npm test
 
 ## How it uses Omega and SonarQube
 
-[src/night-shift.mjs](src/night-shift.mjs) builds one Omega durable task epoch per shift with `runOmegaDurableTaskEpoch` and stores it in a `FileOmegaDurableTaskJournalStore`. Each step is an `activity`, so Omega replays its saved result after a restart instead of calling the network again. A step that was left `started` by a killed process is taken over on the next start, which is safe here because the crew is the only driver and its steps only read. Do not run two copies against the same `state/` folder. The Reporter runs after the epoch returns and builds the report from the audit step's saved result.
+[src/night-shift.mjs](src/night-shift.mjs) builds one Omega durable task epoch per shift with `runOmegaDurableTaskEpoch` and stores it in a `FileOmegaDurableTaskJournalStore`. Each step is an `activity`, so Omega replays its saved result after a restart instead of calling the network again. A step that was left `started` by a killed process is taken over on the next start, which is safe here because the crew is the only driver, by default it only reads and reports, and with `UPDATER=tirion` the Updater step first removes the half-made worktree and branch of an earlier attempt. Do not run two copies against the same `state/` folder. The Reporter runs after the epoch returns and builds the report from the audit step's saved result.
 
 Sentinel reads one SonarQube Cloud project's quality gate through the API. `SONAR_PROJECT_KEY` names the project and defaults to this repository's own; `SONAR_TOKEN` is only needed for a private project. When you point `TARGET_DIR` at your own project, set `SONAR_PROJECT_KEY` to that project's key. If the gate is failing, not computed or unreachable, the report marks minor and patch updates as hold instead of safe to batch, leaves out the paste-ready batch, and says why. Packages with a security advisory or a major update get the same advice either way.
 
@@ -104,13 +104,13 @@ SonarQube Cloud also analyses this repository on every push. Its first analysis 
 
 ## Design choices and what's next
 
-- **Deterministic by design.** The five agents are fixed roles. Scout, Guard, Sentinel and Auditor run as Omega durable steps, and the Reporter builds the report from their saved results. Nothing calls a language model, so a shift needs no API key and no model spend.
-- **Read-only.** The crew reports. It does not update packages or open pull requests, so it is safe to leave running unattended.
-- **SonarQube gates the safe batch.** The crew reads the quality gate and only offers the safe batch of minor and patch updates while the gate is green. Setting `SONAR_PROJECT_KEY` to empty turns the gate off. Nothing is merged or changed.
+- **Deterministic by design.** The five default agents are fixed roles. Scout, Guard, Sentinel and Auditor run as Omega durable steps, and the Reporter builds the report from their saved results. By default nothing calls a language model, so a shift needs no API key and no model spend.
+- **Read-only by default.** By default the crew only reads and reports, so it is safe to leave running unattended. With `UPDATER=tirion`, the Updater step hands the safe batch to Tirion on its own branch, checks the diff itself, and opens a pull request only with `OPEN_PR=1` and a passing SonarQube gate.
+- **SonarQube gates the safe batch.** The crew reads the quality gate and only offers the safe batch of minor and patch updates while the gate is green. Setting `SONAR_PROJECT_KEY` to empty turns the gate off. Nothing is merged, and your checkout is not changed.
 - **Advisories are checked on the range floor.** The crew reads `package.json`, not a lockfile, and checks the lowest version a range allows, so it can report an advisory that an install would already avoid.
 - **A failed registry lookup is not retried in the same shift.** It is saved as a finished step with an error and reported as "unknown".
 
-Next up: opening a pull request for the safe batch.
+A pull request for the safe batch is now available through the optional [Updater](#updater).
 
 ## License
 

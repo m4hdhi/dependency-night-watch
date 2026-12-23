@@ -95,6 +95,33 @@ test("advisories are capped at 5 while total stays accurate", async () => {
   assert.equal(result.advisories[0].fixedIn, "2.0.0");
 });
 
+test("every page of an OSV answer is counted", async () => {
+  const tokens = [];
+  const fetchImpl = async (url, options) => {
+    const { page_token: token } = JSON.parse(options.body);
+    tokens.push(token);
+    const body = token ? { vulns: [{ id: "GHSA-b" }] } : { next_page_token: "p2" };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const result = await lookUpAdvisories({ name: "x", version: "1.0.0", fetchImpl });
+  assert.equal(result.total, 1);
+  assert.deepEqual(tokens, [undefined, "p2"]);
+});
+
+test("endless or unreadable OSV answers are errors, not a clean result", async () => {
+  for (const body of [{ next_page_token: "again" }, null, [], { vulns: "many" }]) {
+    const { fetchImpl } = fakeFetch(body);
+    await assert.rejects(lookUpAdvisories({ name: "x", version: "1.0.0", fetchImpl }), /OSV sent/);
+  }
+});
+
+test("fixedIn ignores the fixes listed for other packages", async () => {
+  const affected = (name, fixed) => ({ package: { name }, ranges: [{ events: [{ fixed }] }] });
+  const { fetchImpl } = fakeFetch({ vulns: [{ id: "GHSA-d", affected: [affected("y", "1.0.1"), affected("x", "1.2.0")] }] });
+  const result = await lookUpAdvisories({ name: "x", version: "1.0.0", fetchImpl });
+  assert.equal(result.advisories[0].fixedIn, "1.2.0");
+});
+
 test("a 500 response throws", async () => {
   const { fetchImpl } = fakeFetch({}, 500);
   await assert.rejects(

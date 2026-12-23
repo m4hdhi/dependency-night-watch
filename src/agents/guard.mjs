@@ -3,6 +3,7 @@ import { parseVersion } from "./auditor.mjs";
 const OSV_QUERY_URL = "https://api.osv.dev/v1/query";
 const MAX_ADVISORIES = 5;
 const SUMMARY_LENGTH = 120;
+const MAX_PAGES = 20;
 
 /** Compares two parsed versions: negative when `left` is lower, positive when higher, 0 when equal. */
 function compareVersions(left, right) {
@@ -11,9 +12,10 @@ function compareVersions(left, right) {
   return left.patch - right.patch;
 }
 
-/** Lists every "fixed" version string mentioned anywhere in one OSV vulnerability. */
-function listFixedVersions(vuln) {
+/** Lists every "fixed" version string one OSV vulnerability gives for the package `name`. */
+function listFixedVersions(vuln, name) {
   return (vuln.affected ?? [])
+    .filter((entry) => !entry.package || entry.package.name === name)
     .flatMap((entry) => entry.ranges ?? [])
     .flatMap((range) => range.events ?? [])
     .map((event) => event.fixed)
@@ -21,10 +23,10 @@ function listFixedVersions(vuln) {
 }
 
 /** Finds the lowest fixed version that is higher than the queried one, or null. */
-function pickFixedIn(vuln, version) {
+function pickFixedIn(vuln, name, version) {
   const have = parseVersion(version);
   if (!have) return null;
-  const candidates = listFixedVersions(vuln)
+  const candidates = listFixedVersions(vuln, name)
     .map((text) => ({ text, parsed: parseVersion(text) }))
     .filter((candidate) => candidate.parsed && compareVersions(candidate.parsed, have) > 0)
     .sort((left, right) => compareVersions(left.parsed, right.parsed));
@@ -39,12 +41,12 @@ function pickSummary(vuln) {
 }
 
 /** Turns one raw OSV vulnerability into the plain advisory record we journal. */
-function toAdvisory(vuln, version) {
+function toAdvisory(vuln, name, version) {
   return {
     id: String(vuln.id ?? "(unknown)"),
     summary: pickSummary(vuln),
     severity: vuln.database_specific?.severity ?? null,
-    fixedIn: pickFixedIn(vuln, version)
+    fixedIn: pickFixedIn(vuln, name, version)
   };
 }
 
@@ -55,20 +57,35 @@ export function floorVersion(range) {
   return `${parsed.major}.${parsed.minor}.${parsed.patch}`;
 }
 
-/** Guard: asks OSV which known vulnerabilities affect one npm package version. */
-export async function lookUpAdvisories({ name, version, fetchImpl = fetch }) {
+/** Reads one page of an OSV answer. Anything but an object is an error, never "no advisories". */
+async function queryPage(query, fetchImpl) {
   const response = await fetchImpl(OSV_QUERY_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ package: { name, ecosystem: "npm" }, version })
+    body: JSON.stringify(query)
   });
-  if (!response.ok) throw new Error(`OSV answered ${response.status} for ${name}`);
+  if (!response.ok) throw new Error(`OSV answered ${response.status} for ${query.package.name}`);
   const body = await response.json();
-  const vulns = Array.isArray(body?.vulns) ? body.vulns : [];
-  return {
-    name,
-    version,
-    total: vulns.length,
-    advisories: vulns.slice(0, MAX_ADVISORIES).map((vuln) => toAdvisory(vuln, version))
-  };
+  const vulns = body?.vulns ?? [];
+  if (typeof body !== "object" || body === null || Array.isArray(body) || !Array.isArray(vulns)) {
+    throw new Error(`OSV sent an unreadable answer for ${query.package.name}`);
+  }
+  return { vulns, nextPageToken: body.next_page_token };
+}
+
+/** Guard: asks OSV which known vulnerabilities affect one npm package version. */
+export async function lookUpAdvisories({ name, version, fetchImpl = fetch }) {
+  const query = { package: { name, ecosystem: "npm" }, version };
+  const vulns = [];
+  let pageToken;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const answer = await queryPage({ ...query, page_token: pageToken }, fetchImpl);
+    vulns.push(...answer.vulns);
+    pageToken = answer.nextPageToken;
+    if (!pageToken) {
+      const advisories = vulns.slice(0, MAX_ADVISORIES).map((vuln) => toAdvisory(vuln, name, version));
+      return { name, version, total: vulns.length, advisories };
+    }
+  }
+  throw new Error(`OSV sent more than ${MAX_PAGES} pages for ${name}`);
 }
