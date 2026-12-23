@@ -13,8 +13,9 @@ Every step is saved to disk by Omega's durable task runner. If the process dies 
 | Sentinel | Reads the SonarQube Cloud quality gate and open issues right before the verdict. | [src/agents/sentinel.mjs](src/agents/sentinel.mjs) |
 | Auditor | Grades each package as major, minor, patch, current or unknown, and records the SonarQube verdict with the grades. With a gate configured, minor and patch updates are only marked safe to batch while it is green. | [src/agents/auditor.mjs](src/agents/auditor.mjs) |
 | Reporter | Writes the morning report from the saved results once the Omega steps have finished. It lists what went wrong first, then security, the quality gate, restarts and what needs a human. | [src/agents/reporter.mjs](src/agents/reporter.mjs) |
+| Updater | Optional, off by default. Hands the safe batch to Tirion on a new branch and checks the result. | [src/agents/updater.mjs](src/agents/updater.mjs) |
 
-Each lookup and each advisory check is its own saved step, so a restart never repeats a finished one. The crew only reads and reports. It never changes a file in the target project.
+Each lookup and each advisory check is its own saved step, so a restart never repeats a finished one. By default the crew only reads and reports, and never changes a file in the target project. The optional [Updater](#updater) is the exception: it commits to a branch of its own.
 
 ## Run it
 
@@ -39,6 +40,30 @@ Output goes to the `runs/` folder:
 - `runs/morning-report-<shift>.md`: the handover
 
 Progress is saved in `state/journal.jsonl`. Delete the `state/` folder to start a shift from scratch.
+
+## Updater
+
+The Updater is a sixth agent that runs as one more saved step, `apply-safe-batch`, after the Auditor. It only exists when you ask for it:
+
+```sh
+UPDATER=tirion npm start
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `UPDATER` | Set to `tirion` to turn the Updater on. | unset |
+| `OPEN_PR` | Set to `1` to let it push its branch and open a pull request. | unset |
+| `TIRION_BIN` | The command used to call Tirion. Each call is stopped after 5 minutes. | `tirion` |
+
+The flow:
+
+1. It acts only when the SonarQube light is green, there is at least one minor or patch update, and the target is `sample-app`. Otherwise it says why it did nothing.
+2. It makes a scratch git worktree on a new branch, `night-watch/safe-batch-<shift>`, starting from the current commit.
+3. It runs `tirion --prompt` there, with no shell or web tools, and asks it to bump exactly those packages in `sample-app/package.json` to the versions Scout found. Major updates are never touched.
+4. It checks the result itself: only that file changed, only those packages, each at the expected version. If not, it deletes the branch and reports the failure.
+5. It commits on the branch. With `OPEN_PR=1`, an `OK` quality gate and a starting commit that is already on `origin/main`, it pushes the branch and opens a pull request with the [GitHub CLI](https://cli.github.com) (`gh`). Otherwise the branch stays local and the log names it.
+
+It never pushes to `main` and never merges. If the process is killed during this step, the next start removes the half-made worktree and branch and tries again. A range that is not a plain version (such as `>=1.0.0 <2.0.0`) is left for you.
 
 ## Pull the plug
 

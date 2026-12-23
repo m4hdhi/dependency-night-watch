@@ -2,6 +2,8 @@
 // Every step is journaled by Omega's durable task runner, so a restarted process replays the
 // finished steps from disk and carries on from the first unfinished one.
 import { existsSync, writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FileOmegaDurableTaskJournalStore, runOmegaDurableTaskEpoch } from "@future-agi/omega-core";
@@ -10,7 +12,9 @@ import { floorVersion, lookUpAdvisories } from "./agents/guard.mjs";
 import { writeMorningReport } from "./agents/reporter.mjs";
 import { lookUpLatest, readInventory } from "./agents/scout.mjs";
 import { gateVerdict, readQualityGate } from "./agents/sentinel.mjs";
+import { applySafeBatch } from "./agents/updater.mjs";
 import { createRunLog } from "./log.mjs";
+import { runCommand } from "./run-command.mjs";
 
 const TASK_ID = "dependency-night-watch";
 const ROOT = resolve(import.meta.dirname, "..");
@@ -22,6 +26,10 @@ const INTERVAL_MINUTES = Number(process.env.INTERVAL_MINUTES ?? 0);
 const SONAR_PROJECT_KEY = process.env.SONAR_PROJECT_KEY ?? "m4hdhi_dependency-night-watch";
 const SONAR_TOKEN = process.env.SONAR_TOKEN ?? null;
 const POLL_MS = 30_000;
+const UPDATER_ON = process.env.UPDATER === "tirion";
+const OPEN_PR = process.env.OPEN_PR === "1";
+const TIRION_BIN = process.env.TIRION_BIN || "tirion";
+const TIRION_TIMEOUT_MS = 5 * 60_000;
 
 /** One shift per time slot. Restarting inside the same slot resumes it instead of starting over. */
 function shiftId(now = new Date()) {
@@ -121,18 +129,46 @@ function auditStep(inventory, log) {
   };
 }
 
-function buildSteps(inventory, log) {
+/** Updater's step: hands the safe batch to Tirion on a scratch branch and checks what comes back. */
+function updateStep(night, log) {
+  return {
+    stepId: "apply-safe-batch",
+    stepKind: "activity",
+    handler: async ({ priorResults }) => {
+      const result = await applySafeBatch({
+        auditResult: priorResults.audit,
+        night,
+        targetDir: relative(ROOT, TARGET_DIR),
+        root: ROOT,
+        openPr: OPEN_PR,
+        tirionBin: TIRION_BIN,
+        tirionTimeoutMs: TIRION_TIMEOUT_MS,
+        run: runCommand,
+        makeScratchDir: (prefix) => mkdtemp(join(tmpdir(), prefix)),
+        readText: (path) => readFile(path, "utf8"),
+        removeDir: (path) => rm(path, { recursive: true, force: true }),
+        log
+      });
+      return { result };
+    }
+  };
+}
+
+function buildSteps(inventory, night, log) {
   const perPackage = inventory.flatMap((dependency) => [lookupStep(dependency, log), advisoryStep(dependency, log)]);
-  return [...perPackage, gateStep(log), auditStep(inventory, log)];
+  const updates = UPDATER_ON ? [updateStep(night, log)] : [];
+  return [...perPackage, gateStep(log), auditStep(inventory, log), ...updates];
 }
 
 async function runShift(journal, night) {
   const log = createRunLog(join(RUNS_DIR, `night-shift-${night}.log`));
   const inventory = readInventory(TARGET_DIR);
-  const steps = buildSteps(inventory, log);
+  const steps = buildSteps(inventory, night, log);
 
   const saved = await journal.list({ taskId: TASK_ID, epochId: night });
-  const done = saved.filter((record) => record.status === "succeeded").length;
+  // Count only this run's steps: the journal may hold an Updater step while UPDATER is now unset.
+  const stepIds = new Set(steps.map((step) => step.stepId));
+  const done = saved.filter((record) => record.status === "succeeded" && stepIds.has(record.stepId)).length;
   const interrupted = saved.filter((record) => record.status === "started").map((record) => record.stepId);
   if (saved.some((record) => record.status === "failed")) {
     log("system", `shift ${night} has a failed step in its journal and needs a human, not retrying`);
@@ -165,7 +201,8 @@ async function runShift(journal, night) {
     return receipt;
   }
 
-  const report = writeMorningReport({ night, auditResult, resumedSteps: done, totalSteps: steps.length });
+  const updateResult = receipt.steps.find((step) => step.stepId === "apply-safe-batch")?.result;
+  const report = writeMorningReport({ night, auditResult, updateResult, resumedSteps: done, totalSteps: steps.length });
   writeFileSync(reportPath, `${report}\n`);
   log("reporter", `morning report written to ${relative(ROOT, reportPath)}`);
   const ranNow = receipt.counts.total - receipt.counts.replayed;

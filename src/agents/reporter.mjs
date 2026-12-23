@@ -108,13 +108,36 @@ function needsYouLines(verdicts, counts, advisories, light) {
   return lines;
 }
 
+/** The Updater section, or nothing at all when the Updater did not run. */
+function updaterLines(update) {
+  if (!update) return [];
+  return ["## Updater", "", ...updaterOutcome(update), ""];
+}
+
+function updaterOutcome({ status, reason, branch, bumps = [], prUrl }) {
+  if (status === "skipped") return [`Did nothing: ${reason}.`];
+  const changes = bumps.map((bump) => `- ${bump.name}: ${bump.from} -> ${bump.to}`);
+  if (status === "failed") {
+    const kept = branch ? `The local branch \`${branch}\` was kept.` : "No branch was kept.";
+    return [`Failed: ${reason}. ${kept}`, "", "It tried to bump:", "", ...changes];
+  }
+  const where =
+    status === "pull-request" ? `Pull request: ${prUrl}` : `No pull request: ${reason}. The branch is local only.`;
+  return [`Committed the safe batch on branch \`${branch}\`. ${where}`, "", ...changes];
+}
+
+function closingLine(update) {
+  if (!update) return "This crew only reads and reports. It did not change any file in the target project.";
+  return "The crew did not change any file in your checkout. The Updater never pushes to main and never merges.";
+}
+
 function row(verdict, advisoryCount, light) {
   const latest = verdict.latest ?? "?";
   return `| ${verdict.name} | ${verdict.range} | ${latest} | ${verdict.drift} | ${advisoryCount} | ${adviceFor(verdict, advisoryCount, light)} |`;
 }
 
 /** Reporter: writes the morning handover as Markdown. It lists failures before wins. */
-export function writeMorningReport({ night, auditResult, resumedSteps, totalSteps }) {
+export function writeMorningReport({ night, auditResult, updateResult, resumedSteps, totalSteps }) {
   const { verdicts, counts } = auditResult;
   const advisories = auditResult.advisories ?? [];
   const gate = auditResult.gate ?? null;
@@ -143,6 +166,7 @@ export function writeMorningReport({ night, auditResult, resumedSteps, totalStep
     "",
     restartLine(resumedSteps, totalSteps),
     "",
+    ...updaterLines(updateResult),
     "## Needs you",
     "",
     ...needsYouLines(verdicts, counts, advisories, light),
@@ -153,6 +177,6 @@ export function writeMorningReport({ night, auditResult, resumedSteps, totalStep
     "| --- | --- | --- | --- | --- | --- |",
     ...verdicts.map((verdict) => row(verdict, advisoryCounts.get(verdict.name) ?? 0, light)),
     "",
-    "This crew only reads and reports. It did not change any file in the target project."
+    closingLine(updateResult)
   ].join("\n");
 }
