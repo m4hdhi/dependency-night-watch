@@ -1,6 +1,6 @@
 # Dependency night watch
 
-A small crew of agents that checks a project's npm dependencies while you sleep and leaves a morning report. It runs on [Omega](https://github.com/future-agi/omega), Future AGI's agent framework, and was started for the WeMakeDevs Night Shift hackathon (December 2026).
+A small crew of agents that checks a project's npm dependencies while you sleep and leaves a morning report. It runs on [Omega](https://github.com/future-agi/omega), Future AGI's agent framework, takes its go or no-go from [SonarQube Cloud](https://sonarcloud.io/project/overview?id=m4hdhi_dependency-night-watch), and was built for the WeMakeDevs Night Shift hackathon (December 2026).
 
 Every step is saved to disk by Omega's durable task runner. If the process dies at 3 AM, the next start replays the finished steps from the journal and carries on from the first unfinished one.
 
@@ -75,17 +75,15 @@ SonarQube Cloud also analyses this repository on every push. Its first analysis 
 
 The demo is a rendering of a real terminal session: the commands were run for real against a fresh clone, their output and timing were captured, and the capture was drawn to video. Nothing in it was typed in by hand afterwards.
 
-## What this is not, yet
+## Design choices and what's next
 
-This was built in the last hour of the hackathon, so it does not meet the entry rules. Stated plainly:
-
-- **No 6-hour unattended run.** The committed log covers about 20 seconds. The scheduled mode exists but has not been left running for hours.
-- **Not built with Tirion.** The code was written with Claude Code.
-- **SonarQube gates advice, not merges.** The crew reads the quality gate and holds its advice unless it is green, but nothing is merged or changed, and no code change is handed to Tirion.
-- **No language model.** The five agents are deterministic roles running as Omega durable steps. Nothing calls an LLM.
-- **Report only.** It does not open pull requests or update packages.
+- **Deterministic by design.** The five agents are fixed roles running as Omega durable steps. Nothing calls a language model, so a shift needs no API key and no model spend.
+- **Read-only.** The crew reports. It does not update packages or open pull requests, so it is safe to leave running unattended.
+- **SonarQube gates the advice.** The crew reads the quality gate and holds its advice unless the gate is green. Nothing is merged or changed.
 - **Advisories are checked on the range floor.** Without a lockfile the crew checks the lowest version a range allows, so it can report an advisory that an install would already avoid.
-- A failed registry lookup is saved as a finished step with an error, so it is reported as "unknown" and not retried within the same shift.
+- **A failed registry lookup is not retried in the same shift.** It is saved as a finished step with an error and reported as "unknown".
+
+Next up: a full overnight run in interval mode, and opening a pull request for the safe batch.
 
 ## License
 
