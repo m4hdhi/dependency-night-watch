@@ -75,7 +75,7 @@ SonarQube Cloud also analyses this repository on every push. Its first analysis 
 
 ## The demo video
 
-The demo is a rendering of a real terminal session: the commands were run for real against a fresh clone, the output shown was captured line by line with the pauses between lines, and the capture was drawn to video. Files printed with `cat` are shown at a steady pace. The title cards and the orange `#` caption lines between the commands were written separately.
+[Watch the demo](https://youtu.be/Upj6AKIXwG4) (2:23, with a voice-over). It is a rendering of a real terminal session: the commands were run for real against a fresh clone, and the output shown comes from that session line by line. Pauses are stretched to fit the voice-over. The two SonarQube Cloud screens are screenshots of this project's public pages. The title cards, the orange `#` caption lines, the subtitles and the synthetic voice-over were added afterwards.
 
 ## Design choices and what's next
 
