@@ -1,8 +1,14 @@
 /** Parses "1.2.3" (optionally prefixed with ^, ~, >= or v) into numbers. Returns null if it can't. */
 export function parseVersion(text) {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(String(text));
-  if (!match) return null;
-  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
+  const trimmed = String(text).trim();
+  const start = [...trimmed].findIndex((char) => char >= "0" && char <= "9");
+  if (start === -1) return null;
+  const [major, minor, patch] = trimmed
+    .slice(start)
+    .split(".")
+    .map((part) => Number.parseInt(part, 10));
+  if (![major, minor, patch].every(Number.isInteger)) return null;
+  return { major, minor, patch };
 }
 
 /** Says how far behind `range` is from `latest`: major, minor, patch, current or unknown. */
