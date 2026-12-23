@@ -71,7 +71,7 @@ This was built in the last 40 minutes of the hackathon, so it does not meet the 
 
 - **No 6-hour unattended run.** The committed log covers about 20 seconds. The scheduled mode exists but has not been left running for hours.
 - **Not built with Tirion.** The code was written with Claude Code.
-- **No SonarQube results.** The repository has not been connected to SonarQube Cloud, so there is no quality gate status.
+- **SonarQube is a check, not a teammate.** [SonarQube Cloud](https://sonarcloud.io/project/overview?id=m4hdhi_dependency-night-watch) analyses every push and the quality gate passes, but the agents do not read its results or act on them.
 - **No language model.** The three agents are deterministic roles running as Omega durable steps. Nothing calls an LLM.
 - **Report only.** It does not open pull requests or update packages.
 - A failed registry lookup is saved as a finished step with an error, so it is reported as "unknown" and not retried within the same shift.
