@@ -100,7 +100,7 @@ SonarQube Cloud also analyses this repository on every push. Its first analysis 
 
 ## The demo video
 
-[Watch the demo](https://youtu.be/Upj6AKIXwG4) (2:23, with a voice-over). It is a rendering of a real terminal session: the commands were run for real against a fresh clone, and the output shown comes from that session line by line. Pauses are stretched to fit the voice-over. The two SonarQube Cloud screens are screenshots of this project's public pages. The title cards, the orange `#` caption lines, the subtitles and the synthetic voice-over were added afterwards.
+[Watch the demo](https://youtu.be/j58zFOIsHtw) (2:39, with a voice-over). It is a rendering of real terminal sessions: the commands were run for real against fresh clones, and the output shown comes from those sessions line by line. The Updater scene is a second run, the one that opened [the first pull request](https://github.com/m4hdhi/dependency-night-watch/pull/1), with its lines taken from that run's log; the setting that picks Tirion's model provider is left out of the command on screen. Pauses are adjusted to fit the voice-over. The two SonarQube Cloud screens are screenshots of this project's public pages. The title cards, the orange `#` caption lines, the subtitles and the synthetic voice-over were added afterwards.
 
 ## Design choices and what's next
 
