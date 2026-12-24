@@ -1,0 +1,81 @@
+# Runs the crew unattended for about six and a half hours, one shift every 30 minutes.
+# GitHub stops any single job after 6 hours, so the run is split into two jobs. The second job
+# downloads the first one's Omega journal and run log and carries on from there.
+name: Long run
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes_per_part:
+        description: How many minutes each of the two parts runs
+        default: "200"
+
+concurrency:
+  group: long-run
+
+env:
+  INTERVAL_MINUTES: "30"
+  PART_MINUTES: ${{ inputs.minutes_per_part }}
+  RUN_LOG: runs/unattended-run-github.log
+
+jobs:
+  part-1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - name: Run the crew
+        run: &run-crew |
+          set +e
+          timeout "${PART_MINUTES}m" node src/night-shift.mjs 2>&1 | tee -a "$RUN_LOG"
+          code="${PIPESTATUS[0]}"
+          # 124 means the time was up, which is how each part is meant to end.
+          if [ "$code" -ne 124 ]; then
+            echo "The crew stopped by itself with exit code $code"
+            exit 1
+          fi
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-1
+          path: |
+            state/journal.jsonl
+            runs/unattended-run-github.log
+            runs/*-slot*
+
+  part-2:
+    needs: part-1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - name: Pick up the saved progress
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: part-1
+      - name: Carry on
+        run: *run-crew
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: long-run
+          path: |
+            state/journal.jsonl
+            runs/unattended-run-github.log
+            runs/*-slot*
