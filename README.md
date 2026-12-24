@@ -112,6 +112,10 @@ SonarQube Cloud also analyses this repository on every push. Its first analysis 
 
 A pull request for the safe batch is now available through the optional [Updater](#updater).
 
+## AI tools
+
+AI tools used: Tirion, Claude Code, and Kokoro for the demo's synthetic voice.
+
 ## License
 
 [MIT](LICENSE)
